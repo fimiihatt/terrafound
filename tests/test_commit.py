@@ -58,3 +58,26 @@ def test_error_that_hits_everything_fails_all_after_three_plans(tmp_path):
     res = commit(tf, PAIRS)
     assert set(res.failed) == set(PAIRS) and not res.imported
     assert tf.plans == 3
+
+
+def test_duplicate_azure_ids_never_reach_import_plan(tmp_path):
+    from terrafound.commit import commit
+
+    tf = fake_tf(tmp_path, lambda _: False)
+    rid = "/subscriptions/sub-a/resourceGroups/rg"
+    result = commit(tf, {"azurerm_resource_group.a": rid, "azurerm_resource_group.b": rid})
+    assert set(result.failed) == {"azurerm_resource_group.a", "azurerm_resource_group.b"}
+    assert not result.imported
+    assert tf.plans == 0
+
+
+def test_azure_id_in_resumed_state_is_not_imported_again(tmp_path):
+    from terrafound.commit import commit
+
+    tf = fake_tf(tmp_path, lambda _: False)
+    rid = "/subscriptions/sub-a/resourceGroups/rg"
+    tf.write_state({"resources": [{"mode": "managed", "type": "azurerm_resource_group", "name": "a",
+                                  "instances": [{"attributes": {"id": rid}}]}]})
+    result = commit(tf, {"azurerm_resource_group.b": rid})
+    assert "azurerm_resource_group.b" in result.failed
+    assert tf.plans == 0

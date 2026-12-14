@@ -19,7 +19,7 @@ from .harvest import Harvested, load_sources, parse_overrides
 from .localvals import patch_inputs, drop_leftover_sentinels, is_sentinel, recover
 from .plan import PlanIndex
 from .report import summarize, write
-from .resolve import FAILED, RESOLVED, Resolution, reject_duplicates, resolve
+from .resolve import FAILED, RESOLVED, Resolution, azure_state_ids, reject_duplicates, resolve
 from .rules import RECOVERABLE_LOCAL, Ctx, shown_id
 from .tf import Terraform, TerraformError
 
@@ -74,7 +74,8 @@ def cmd_rebuild(ns: argparse.Namespace) -> int:
 
     findings = preflight.check(root, ns.workspace)
     if any(f.fatal for f in findings):
-        md = write(out, summarize({}), {}, {}, {}, {}, ns.tf, blocked=findings, state_path=tf.state_path, notes=_notes(tf))
+        md = write(out, summarize({}), {}, {}, {}, {}, ns.tf, blocked=findings, state_path=tf.state_path,
+                   notes=_notes(tf), s3_next_steps=not ns.no_aws)
         log.warn(f"{sum(f.fatal for f in findings)} problem(s) in the configuration stop the run before init; see {md}")
         return preflight.EXIT_BLOCKED
     tf.init()
@@ -106,7 +107,7 @@ def cmd_rebuild(ns: argparse.Namespace) -> int:
                 pass
             elif blocked:
                 write(out, summarize({}), resolutions, {}, imported, sources, ns.tf, {}, blocked,
-                      blocked=findings, state_path=tf.state_path, notes=_notes(tf))
+                      blocked=findings, state_path=tf.state_path, notes=_notes(tf), s3_next_steps=not ns.no_aws)
                 log.warn(f"the configuration doesn't plan against empty state; see {out / 'report.md'}")
                 return EXIT_DECISIONS
             else:
@@ -127,7 +128,8 @@ def cmd_rebuild(ns: argparse.Namespace) -> int:
             log.info("nothing left to import")
             break
         res = resolve(pending, idx, harvested, account, aws=aws, others=others, rejected=rejected)
-        reject_duplicates(res, imported, {a: r.scope for a, r in resolutions.items()})
+        existing = azure_state_ids(tf.read_state() or {}) | imported
+        reject_duplicates(res, existing, {a: r.scope for a, r in resolutions.items()})
         for r in res:
             if r.status != RESOLVED and r.address in failures:
                 r.status, r.note = FAILED, failures[r.address]
@@ -202,7 +204,7 @@ def cmd_rebuild(ns: argparse.Namespace) -> int:
     summary = summarize(final)
     decisions = collect(final, local, var_report, var_sentinels, resolutions, local_refs)
     md = write(out, summary, resolutions, local, imported, sources, ns.tf, var_report, decisions, tf.state_edits,
-               blocked=findings, state_path=tf.state_path, notes=_notes(tf))
+               blocked=findings, state_path=tf.state_path, notes=_notes(tf), s3_next_steps=not ns.no_aws)
     fp = {k: len(v) for k, v in summary.items()}
     n_open = sum(d.open for d in decisions)
     log.info(f"done: {len(imported)} imported; final plan {fp['create']} create, {fp['update']} update, "

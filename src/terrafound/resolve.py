@@ -49,10 +49,21 @@ def waiting_on(p: Pending) -> list[str]:
 
 
 def scope_of(p: Pending) -> str:
-    # Lookups run in one AWS session, so the region is what separates objects with the same ID.
     if p.provider_short == "azurerm":
         return ""
     return p.region or ""
+
+
+def azure_state_ids(state: dict) -> dict[str, str]:
+    from .tf import state_instances
+
+    result = {}
+    for address, (resource, instance) in state_instances(state).items():
+        rid = (instance.get("attributes") or {}).get("id")
+        if resource["type"].startswith("azurerm_") and isinstance(rid, str) \
+                and rid.lower().startswith("/subscriptions/"):
+            result[address] = rid
+    return result
 
 
 def resolve(

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 
 from . import addr as A
 from . import log
+from .resolve import DUPLICATE, RESOLVED, Resolution, azure_state_ids, reject_duplicates
 from .rules import SECRET_ID_TYPES
 from .tf import IMPORTS_FILE, Terraform, TerraformError
 
@@ -66,6 +67,13 @@ def commit(tf: Terraform, pairs: dict[str, str], in_config: set[str] | None = No
     for a in [a for a in pairs if a in in_state]:
         res.imported[a] = pairs[a]
     todo = {a: i for a, i in pairs.items() if a not in in_state}
+    azure = [Resolution(a, A.parse(a).type, RESOLVED, rid) for a, rid in todo.items()
+             if A.parse(a).type.startswith("azurerm_") and rid.lower().startswith("/subscriptions/")]
+    reject_duplicates(azure, azure_state_ids(tf.read_state() or {}), {})
+    for item in azure:
+        if item.status == DUPLICATE:
+            res.failed[item.address] = item.note
+            todo.pop(item.address)
     cli: dict[str, str] = {}
     if tf.import_only:
         # Secret values would be on the `terraform import` command line, so they use the plan path.

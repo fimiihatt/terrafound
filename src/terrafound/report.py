@@ -40,7 +40,8 @@ def summarize(plan: dict) -> dict:
 def write(out_dir: Path, summary: dict, resolutions: dict[str, Resolution], local: dict, imported: dict[str, str],
           sources: dict[str, str], tf_bin: str, variables: dict | None = None,
           decisions: list[Decision] | None = None, state_edits: dict[str, set[str]] | None = None,
-          blocked: list | None = None, state_path: Path | None = None, notes: list[str] | None = None) -> Path:
+          blocked: list | None = None, state_path: Path | None = None, notes: list[str] | None = None,
+          s3_next_steps: bool = True) -> Path:
     by_addr = resolutions
     decisions = decisions or []
     report = {
@@ -163,9 +164,17 @@ def write(out_dir: Path, summary: dict, resolutions: dict[str, Resolution], loca
         "## Next steps",
         "",
         "1. Fix anything above with `--ids ids.txt` (lines of `address id`) and run `terrafound rebuild` again; it picks up where it left off.",
-        "2. Upload the state: `terrafound push <state> s3://bucket/key`.",
-        f"3. Replace the `cloud {{}}` block with `backend \"s3\" {{ bucket = ..., key = ..., region = ..., use_lockfile = true }}`, run `{tf_bin} init -reconfigure`, then `{tf_bin} plan` and confirm it matches this report before any apply.",
     ]
+    if s3_next_steps:
+        lines += [
+            "2. Upload the state: `terrafound push <state> s3://bucket/key`.",
+            f"3. Replace the `cloud {{}}` block with `backend \"s3\" {{ bucket = ..., key = ..., region = ..., use_lockfile = true }}`, run `{tf_bin} init -reconfigure`, then `{tf_bin} plan` and confirm it matches this report before any apply.",
+        ]
+    else:
+        lines += [
+            "2. Review and back up the rebuilt state, then follow your backend's documented state migration procedure.",
+            f"3. Run `{tf_bin} plan` against the destination backend and confirm it matches this report before any apply.",
+        ]
     md = out_dir / "report.md"
     md.write_text("\n".join(lines) + "\n")
     return md

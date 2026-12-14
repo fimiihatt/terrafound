@@ -33,7 +33,8 @@ uvx terrafound rebuild ./infra --no-aws --var-file prod.tfvars \
 credentials and subscription for that environment before running. terrafound does not discover
 Azure resources or verify the subscription for you. Use a separate output directory per environment,
 and run sequentially when environments share a root module. Identical full Azure resource IDs supplied
-through `--ids` are checked for duplicates within a run. The `push` command supports S3 only.
+through `--ids` are checked for duplicates, including against resumed state. The `push` command supports
+S3 only.
 
 ## How it works
 

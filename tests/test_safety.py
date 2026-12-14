@@ -59,3 +59,12 @@ def test_existing_lock_file_is_left_alone(tmp_path):
     tf = Terraform(root=tmp_path, workdir=tmp_path / "out", binary="python3")
     tf.cleanup()
     assert (tmp_path / ".terraform.lock.hcl").read_text() == "# user's\n"
+
+
+def test_non_aws_report_does_not_instruct_s3_migration(tmp_path):
+    from terrafound.report import summarize, write
+
+    report = write(tmp_path, summarize({}), {}, {}, {}, {}, "terraform", s3_next_steps=False).read_text()
+    assert "backend's documented state migration procedure" in report
+    assert "terrafound push" not in report
+    assert 'backend "s3"' not in report
