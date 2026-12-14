@@ -22,6 +22,19 @@ uvx terrafound rebuild ./infra/prod --var-file prod.tfvars --from ci-logs/*.txt 
 terrafound currently focuses on AWS. For other providers, it uses CI logs, old state files and a
 few lookups.
 
+For Azure configurations, provide verified import IDs and skip AWS lookups:
+
+```sh
+uvx terrafound rebuild ./infra --no-aws --var-file prod.tfvars \
+  --ids prod-ids.txt --out ./terrafound-out/prod
+```
+
+`prod-ids.txt` contains one `address import-id` pair per line. Configure the AzureRM provider's
+credentials and subscription for that environment before running. terrafound does not discover
+Azure resources or verify the subscription for you. Use a separate output directory per environment,
+and run sequentially when environments share a root module. Identical full Azure resource IDs supplied
+through `--ids` are checked for duplicates within a run. The `push` command supports S3 only.
+
 ## How it works
 
 1. Plans your config against an empty state so every resource shows up as a create, with `count`,

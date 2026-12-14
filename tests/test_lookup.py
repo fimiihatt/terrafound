@@ -113,6 +113,47 @@ def test_ids_entries_skip_the_duplicate_check():
     assert [r.status for r in res] == [RESOLVED, RESOLVED]
 
 
+def test_azure_explicit_resource_ids_are_checked_across_irrelevant_aws_regions():
+    from terrafound.harvest import Harvested
+    from terrafound.resolve import DUPLICATE, reject_duplicates
+
+    ps = [pending("azurerm_subnet.a", "azurerm_subnet", {}, provider="registry.terraform.io/hashicorp/azurerm"),
+          pending("azurerm_subnet.b", "azurerm_subnet", {}, provider="registry.terraform.io/hashicorp/azurerm")]
+    ps[1].region = "us-west-2"
+    rid = "/subscriptions/sub-a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/snet"
+    h = {p.address: Harvested(p.address, rid, "ids:ids.txt:1", True) for p in ps}
+    res = resolve(ps, PlanIndex(raw={}), h, None)
+    reject_duplicates(res, {}, {})
+    assert [r.status for r in res] == [DUPLICATE, DUPLICATE]
+
+
+def test_azure_resource_ids_in_different_subscriptions_are_distinct():
+    from terrafound.harvest import Harvested
+    from terrafound.resolve import reject_duplicates
+
+    ps = [pending("azurerm_resource_group.a", "azurerm_resource_group", {},
+                  provider="registry.terraform.io/hashicorp/azurerm"),
+          pending("azurerm_resource_group.b", "azurerm_resource_group", {},
+                  provider="registry.terraform.io/hashicorp/azurerm")]
+    h = {p.address: Harvested(p.address, f"/subscriptions/sub-{i}/resourceGroups/rg", "ids:ids.txt:1", True)
+         for i, p in enumerate(ps)}
+    res = resolve(ps, PlanIndex(raw={}), h, None)
+    reject_duplicates(res, {}, {})
+    assert [r.status for r in res] == [RESOLVED, RESOLVED]
+
+
+def test_azure_explicit_id_already_imported_is_rejected():
+    from terrafound.harvest import Harvested
+    from terrafound.resolve import DUPLICATE, reject_duplicates
+
+    p = pending("azurerm_resource_group.b", "azurerm_resource_group", {},
+                provider="registry.terraform.io/hashicorp/azurerm")
+    rid = "/subscriptions/sub-a/resourceGroups/rg"
+    res = resolve([p], PlanIndex(raw={}), {p.address: Harvested(p.address, rid, "ids:ids.txt:1", True)}, None)
+    reject_duplicates(res, {"azurerm_resource_group.a": rid}, {"azurerm_resource_group.a": ""})
+    assert res[0].status == DUPLICATE
+
+
 def test_untagged_vpc_on_cidr_alone_is_weak():
     from terrafound.aws import _matched_on, _weak_reason
 

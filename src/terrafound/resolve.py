@@ -50,6 +50,8 @@ def waiting_on(p: Pending) -> list[str]:
 
 def scope_of(p: Pending) -> str:
     # Lookups run in one AWS session, so the region is what separates objects with the same ID.
+    if p.provider_short == "azurerm":
+        return ""
     return p.region or ""
 
 
@@ -116,8 +118,8 @@ def resolve(
 def reject_duplicates(res: list[Resolution], imported: dict[str, str], scopes: dict[str, str]) -> None:
     """One object can't be managed at two addresses. If an ID resolves for more than one address of
     the same type in the same region (in this round, or already imported),
-    none of them is imported. IDs you pass with --ids are trusted as given. `scopes` maps already
-    imported addresses to their scope."""
+    none of them is imported. Explicit IDs are trusted except for Azure resource IDs, which include
+    their scope. `scopes` maps already imported addresses to their scope."""
     from . import addr as A
 
     taken: dict[tuple[str, str, str], list[str]] = {}
@@ -127,7 +129,8 @@ def reject_duplicates(res: list[Resolution], imported: dict[str, str], scopes: d
             taken.setdefault((pa.type, scopes.get(a, ""), i), []).append(a)
     groups: dict[tuple[str, str, str], list[Resolution]] = {}
     for r in res:
-        if r.status == RESOLVED and r.id and not r.source.startswith("ids:"):
+        azure_resource_id = r.type.startswith("azurerm_") and r.id and r.id.lower().startswith("/subscriptions/")
+        if r.status == RESOLVED and r.id and (not r.source.startswith("ids:") or azure_resource_id):
             groups.setdefault((r.type, r.scope, r.id), []).append(r)
     for key, rs in groups.items():
         others = taken.get(key, [])
@@ -136,5 +139,5 @@ def reject_duplicates(res: list[Resolution], imported: dict[str, str], scopes: d
         for r in rs:
             rest = sorted({x.address for x in rs if x is not r} | set(others))
             r.status, r.candidates, r.id = DUPLICATE, [r.id], None
-            r.note = (f"the same ID also resolved for {', '.join(rest)} in the same region; one object can't be "
-                      "managed at two addresses. If they are different objects, pass the IDs with --ids")
+            r.note = (f"the same ID also resolved for {', '.join(rest)} in the same scope; one object can't be "
+                      "managed at two addresses. Check the IDs and addresses")

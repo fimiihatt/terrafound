@@ -1,4 +1,5 @@
-from terrafound.harvest import parse_log
+from terrafound.harvest import parse_log, parse_overrides, parse_state
+from terrafound.rules import Ctx
 
 
 def ids(text):
@@ -74,3 +75,16 @@ def test_source_records_line_number():
 
 def test_cli_import_line_with_escaped_quote():
     assert ids('aws_ssm_parameter.p: Importing from ID "/a\\"b"...\n') == {"aws_ssm_parameter.p": '/a"b'}
+
+
+def test_azure_resource_ids_from_log_state_and_manual_input(tmp_path):
+    address = 'module.network.azurerm_subnet.this["prod"]'
+    rid = "/subscriptions/sub-a/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vnet/subnets/prod"
+    assert ids(f"{address}: Refreshing state... [id={rid}]\n") == {address: rid}
+    state = {"resources": [{"module": "module.network", "mode": "managed", "type": "azurerm_subnet",
+                            "name": "this", "instances": [{"index_key": "prod", "attributes": {"id": rid}}]}]}
+    harvested, _ = parse_state(state, "old.tfstate", Ctx(account_id=None))
+    assert harvested[address].id == rid
+    path = tmp_path / "ids.txt"
+    path.write_text(f"{address} {rid}\n")
+    assert parse_overrides(path)[address].id == rid
